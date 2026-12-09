@@ -1,0 +1,136 @@
+# Changelog
+
+All notable changes to NEON//GRID for FreeBSD. Versions follow [Semantic Versioning](https://semver.org):
+
+- **MAJOR** (3.0.0) — something needs your action (renamed files, removed features, new requirements)
+- **MINOR** (2.4.0) — new features; `git pull` and log in again
+- **PATCH** (2.3.1) — fixes only
+
+Check your version with `./install.sh --version`. Each release is a git tag: `git checkout v2.3.0`
+gives you exactly that version, `git checkout main` returns to the latest.
+
+Versions before 2.3.0 were released in the combined Arch Linux + FreeBSD repository (now
+archived); the entries below list only what applies to FreeBSD.
+
+---
+
+## [2.3.0] — 2026-12-09
+### Changed
+- **FreeBSD now has its own repository** — this one. The combined Arch Linux +
+  FreeBSD repository is archived; see *Moving from the combined repo* in the README to switch.
+- The installer no longer asks which system you're on when only one is supported.
+- README rewritten for FreeBSD: requirements, install steps, status bar, troubleshooting.
+- Comments and docs no longer name specific hardware models.
+
+## [2.2.2] — 2026-12-08
+### Fixed
+- **Network icon froze on Wi‑Fi names with spaces** (e.g. "My Phone"): `ifconfig`
+  puts such names in quotes, which broke the bar's data, so it kept showing the previous network.
+  Quotes are now removed and non-ASCII names decoded.
+- The network icon escapes quotes and backslashes in Wi‑Fi names.
+
+## [2.2.1] — 2026-12-08
+### Fixed
+- **Wi‑Fi menu: the network you pick now sticks.** It gets the highest priority;
+  before, two saved networks could share a priority and the system roamed back to the stronger one.
+- The Wi‑Fi menu waits for an IP address (DHCP can take ~10 s) and shows it in
+  the "Connected" notification.
+- The network icon shows **connecting…** (amber) instead of *offline* while Wi‑Fi is joined but
+  has no address yet.
+
+## [2.2.0] — 2026-12-08
+### Added
+- **Wi‑Fi menu:** click the network icon, right-click → *Wi‑Fi networks…*, or
+  press `SUPER + I`. Nearby networks with signal %, 󰌾 for secured ones and the current one on top;
+  pick one and enter the password — it's remembered (as the derived key, not the password).
+  *Rescan* and *Forget a saved network…* included; names in any language display correctly.
+- `os/freebsd/setup.sh` adds `update_config=1` and `ctrl_interface_group=wheel`
+  to `/etc/wpa_supplicant.conf` so the menu can save networks (takes effect after a reboot).
+
+### Fixed
+- Network speed no longer shows a negative number right after the interface restarts.
+
+## [2.1.0] — 2026-12-08
+### Added
+- **Sound output switcher:** right-click the volume icon → *Sound output…* lists
+  the headset, rear / front jacks and HDMI outputs (● = current). Switching moves what's playing
+  and is remembered after a reboot.
+
+## [2.0.1] — 2026-12-08
+### Fixed
+- Bar icon menus no longer open half off-screen on scaled monitors.
+- Right-clicking again closes an open menu instead of opening a second one.
+
+## [2.0.0] — 2026-12-08
+### Changed — action needed
+- **Everything OS-specific moved into `os/<system>/`**: package list, package installer, system
+  setup, `platform.env` and small `bin/` helpers (temperatures, network, power, updates, mixer).
+  The shared configs no longer check which OS they run on.
+  **After `git pull`, run `./install.sh --links-only` once** to create `~/.config/neongrid/os`.
+- Bar items FreeBSD can't provide (GPU temperature, wireless device battery)
+  are no longer shown or offered.
+
+### Fixed
+- **Hiding / arranging bar icons now works reliably.** Changes restart the bar instead of reloading
+  it in place, which sometimes kept a hidden icon or dropped another. `SUPER + SHIFT + R` does the same.
+- Package list: the GTK bindings package is `py312-pygobject`.
+
+## [1.5.0] — 2026-12-07
+### Added
+- Screenshots in the README.
+- This changelog, a `VERSION` file, git tags for every release, and `./install.sh --version`.
+- README: a **Status bar** section explaining every icon, the hidden-icons drawer and the
+  drag & drop arrange window.
+
+### Changed
+- **License: GPL-3.0-or-later.**
+- Arrange window: unticked *Show* boxes are clearly visible.
+
+## [1.4.0] — 2026-12-07
+### Added
+- **Media controls** on the bar: ⏮ ⏯ ⏭ buttons + title, for any player (YouTube in a browser,
+  VLC, mpv, cmus, Spotify…).
+- Fixed-width title that **scrolls in its reading direction** (right-to-left scripts move left → right,
+  Latin right → left), pauses at the start and stops while paused. Width: `MEDIA_WIDTH`.
+- **Hidden icons**: right-click any icon → *Keep on the bar* / *Move to hidden icons*. Hover the
+  **◀ arrow** next to the tray to slide them out.
+- **Arrange icons** window: drag & drop to reorder the bar, tick which icons are shown.
+
+### Changed
+- Network speeds use a fixed width, so the bar no longer jumps around.
+- Icons that had their own right-click action (mixer, Do Not Disturb, check updates) keep it as a
+  second item in the new right-click menu.
+- New requirement: Python GTK 3 bindings.
+
+## [1.3.0] — 2026-12-07
+### Added
+- Status bar: **now playing**, **free disk space**, **print queue** (hidden when idle),
+  **keep-awake** toggle.
+
+## [1.2.0] — 2026-12-06
+### Added
+- **Update notifications** on the bar: pending `pkg` + Flatpak updates with a
+  package list in the tooltip, a desktop notification when new ones appear, and click to update
+  in a floating terminal.
+
+### Fixed
+- Missing CPU, RAM and CPU-temperature icons in the bar.
+
+## [1.1.0] — 2026-12-05
+### Added
+- `./install.sh --uninstall` — removes the config links and restores your previous configs.
+- README rewritten: requirements, step-by-step install, first login, keybinds, customising,
+  troubleshooting.
+
+### Changed
+- `doas` is set up for the `wheel` group; only `shutdown` is password-less.
+
+## [1.0.0] — 2026-12-05
+### Added
+- First release: Hyprland (Lua config) with waybar, wofi, swaync, hyprlock / hypridle, hyprpaper,
+  wlogout, foot + zsh + starship and a set of terminal apps; five generated NEON//GRID wallpapers.
+- Interactive installer (5 confirmed steps, `--dry-run`, `--yes`, `--links-only`) and the ly login
+  screen with NumLock on.
+- Gaming: native-resolution XWayland games, VRR in fullscreen, no screen lock during fullscreen video.
+- `ALT + Tab` window cycling (also leaves fullscreen), `SUPER + Tab` previous workspace.
+- CPU temperature on the bar, yazi opens videos in VLC.

@@ -1,0 +1,35 @@
+#!/bin/sh
+# Sound output switcher (FreeBSD: OSS devices → PulseAudio module-oss sinks "oss_output.dspN").
+#   audio-output          pick from a menu (volume icon → right-click → Sound output…)
+#   audio-output N        switch to /dev/dspN directly
+# Sets PulseAudio's default sink, moves everything that's playing to it, and makes it the
+# system default (hw.snd.default_unit, also saved in /etc/sysctl.conf) when doas allows it.
+names() { # "N|friendly name" for every playback device
+  sed -n 's/^pcm\([0-9]*\): <\(.*\)>.*(play.*/\1|\2/p' /dev/sndstat | awk -F'|' '
+    $2 ~ /HDMI|DisplayPort/ { h++; $2 = "GPU HDMI / DisplayPort " h " (monitor speakers)" }
+    { sub(/^Realtek [^ ]+ \(/, "", $2); sub(/ Analog\)$/, " jack (speakers / headphones)", $2)
+      print $1 "|" $2 }'
+}
+switch() {
+  N=$1; SINK="oss_output.dsp$N"
+  pactl list short sinks | cut -f2 | grep -qx "$SINK" ||
+    { notify-send "Sound output" "Device $N isn't available (unplugged?) — log in again after plugging it in"; exit 1; }
+  pactl set-default-sink "$SINK"
+  for i in $(pactl list short sink-inputs | cut -f1); do pactl move-sink-input "$i" "$SINK"; done
+  if doas -n sysctl hw.snd.default_unit="$N" >/dev/null 2>&1; then
+    if grep -q '^hw.snd.default_unit=' /etc/sysctl.conf; then
+      doas -n sed -i '' "s/^hw.snd.default_unit=.*/hw.snd.default_unit=$N/" /etc/sysctl.conf
+    else echo "hw.snd.default_unit=$N" | doas -n tee -a /etc/sysctl.conf >/dev/null; fi
+  fi
+  notify-send -i audio-speakers "Sound output" "$(names | awk -F'|' -v n="$N" '$1 == n {print $2}')"
+}
+
+[ -n "$1" ] && { switch "$1"; exit; }
+
+pkill -x wofi && exit 0                       # second click closes the menu
+CUR=$(pactl get-default-sink 2>/dev/null | sed -n 's/^oss_output\.dsp//p')
+SEL=$(names | awk -F'|' -v c="$CUR" '{ printf "%s  %s\n", ($1 == c ? "●" : "○"), $2 }' |
+  wofi --dmenu --prompt "Sound output" --location top_right --xoffset -14 --yoffset 52 \
+       --width 420 --lines "$(names | wc -l | tr -d ' ')" --cache-file /dev/null --insensitive \
+       -D single_click=true -D hide_search=true -D hide_scroll=true 2>/dev/null) || exit 0
+switch "$(names | awk -F'|' -v l="${SEL#*  }" '$2 == l {print $1; exit}')"

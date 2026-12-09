@@ -1,0 +1,3 @@
+#!/bin/sh
+# Per-session services Hyprland needs on FreeBSD (run once by autostart.sh)
+pulseaudio --start --exit-idle-time=-1 2>/dev/null   # no PipeWire/systemd: start PulseAudio ourselves

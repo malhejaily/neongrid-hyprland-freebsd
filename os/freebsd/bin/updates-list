@@ -1,0 +1,6 @@
+#!/bin/sh
+# Pending package updates, one per line as "SOURCE|package old -> new". Exit non-zero on error.
+# pkgbase: base-system updates (FreeBSD-*) come through pkg too.
+OUT=$(pkg version -URql '<' 2>/dev/null) || exit 1
+printf '%s\n' "$OUT" | grep . | sed 's/^/pkg|/'
+exit 0

@@ -1,0 +1,7 @@
+#!/bin/sh
+# power reboot|shutdown — FreeBSD (doas; setup.sh allows `shutdown` without a password)
+case "$1" in
+  reboot)   exec doas shutdown -r now ;;
+  shutdown) exec doas shutdown -p now ;;
+  *) echo "usage: power reboot|shutdown" >&2; exit 1 ;;
+esac

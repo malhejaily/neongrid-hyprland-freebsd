@@ -1,0 +1,141 @@
+#!/bin/sh
+# Wi-Fi menu (FreeBSD: talks to wpa_supplicant through wpa_cli — no root needed, the control
+# socket is group wheel; saving needs update_config=1 in /etc/wpa_supplicant.conf, set by setup.sh)
+#   wifi-menu          nearby networks (signal, 🔒), connect / password prompt, rescan, forget
+# Opened by: clicking the network chip in the bar, right-click → Wi-Fi networks…, or SUPER + I
+IF=${WIFI_IF:-$(ifconfig -l | tr ' ' '\n' | grep -m1 '^wlan')}
+[ -n "$IF" ] || { notify-send "Wi-Fi" "No Wi-Fi interface found"; exit 1; }
+W="wpa_cli -i $IF"
+$W ping >/dev/null 2>&1 || { notify-send "Wi-Fi" "wpa_supplicant isn't running on $IF"; exit 1; }
+
+menu() { # menu PROMPT LINES [extra wofi args] < choices
+  p=$1; l=$2; shift 2
+  wofi --dmenu --prompt "$p" --location top_right --xoffset -14 --yoffset 52 --width 460 \
+       --lines "$l" --cache-file /dev/null --insensitive -D single_click=true -D hide_scroll=true "$@" 2>/dev/null
+}
+bars() { # dBm -> signal icon
+  if   [ "$1" -ge -55 ]; then echo "󰤨"; elif [ "$1" -ge -67 ]; then echo "󰤥"
+  elif [ "$1" -ge -75 ]; then echo "󰤢"; else echo "󰤟"; fi
+}
+# wpa_cli prints non-ASCII bytes as \xNN (e.g. names in non-Latin scripts): keep that escaped form for talking
+# to wpa_cli, decode it for display, passwords and the hex SSID
+dec() {
+  printf '%b' "$(printf '%s' "$1" | sed 's/\\\([^x]\)/\1/g' | awk '
+    function hex(h,  i, n) { n = 0; h = tolower(h)
+      for (i = 1; i <= 2; i++) n = n * 16 + index("0123456789abcdef", substr(h, i, 1)) - 1; return n }
+    { out = ""
+      while (match($0, /\\x[0-9a-fA-F][0-9a-fA-F]/)) {
+        out = out substr($0, 1, RSTART - 1) sprintf("\\0%03o", hex(substr($0, RSTART + 2, 2)))
+        $0 = substr($0, RSTART + 4) }
+      print out $0 }')"
+}
+pct() { p=$(( 2 * ($1 + 100) )); [ $p -gt 100 ] && p=100; [ $p -lt 0 ] && p=0; echo $p; }
+cur_ssid() { $W status | sed -n 's/^ssid=//p'; }
+known_id() { $W list_networks | awk -F'\t' -v s="$1" 'NR > 1 && $2 == s {print $1; exit}'; }
+state() { $W status | sed -n 's/^wpa_state=//p'; }
+wait_connected() { # up to 20 s
+  i=0; while [ $i -lt 40 ]; do [ "$(state)" = COMPLETED ] && [ "$(cur_ssid)" = "$1" ] && return 0; sleep 0.5; i=$((i+1)); done
+  return 1
+}
+prefer() { # prefer ID — give the chosen network the highest priority, so wpa_supplicant doesn't
+  # roam back to another saved network with the same priority and a stronger signal
+  max=0
+  for i in $($W list_networks | awk -F'\t' 'NR > 1 {print $1}'); do
+    p=$($W get_network "$i" priority 2>/dev/null); case "$p" in ''|*[!0-9]*) p=0 ;; esac
+    [ "$i" != "$1" ] && [ "$p" -gt "$max" ] && max=$p
+  done
+  $W set_network "$1" priority $((max + 1)) >/dev/null
+}
+ip_now() { ifconfig "$IF" 2>/dev/null | awk '/inet /{print $2; exit}'; }
+wait_ip() { # wait_ip OLD_IP — up to 25 s for DHCP to hand out an address (FreeBSD's dhclient is slow)
+  i=0; while [ $i -lt 50 ]; do
+    n=$(ip_now); [ -n "$n" ] && [ "$n" != "$1" ] && route -n get default >/dev/null 2>&1 && { echo "$n"; return 0; }
+    sleep 0.5; i=$((i+1)); done
+  return 1
+}
+done_msg() { # done_msg NAME OLD_IP
+  if NEW=$(wait_ip "$2"); then notify-send -i network-wireless "Wi-Fi" "Connected to $1 — IP $NEW"
+  else notify-send -i network-wireless "Wi-Fi" "Connected to $1, but no IP address yet (DHCP is slow or failing)"; fi
+}
+save() { $W enable_network all >/dev/null; $W save_config >/dev/null 2>&1 ||
+  notify-send "Wi-Fi" "Connected, but couldn't save it (add update_config=1 to /etc/wpa_supplicant.conf)"; }
+
+connect() { # connect SSID FLAGS
+  SSID=$1; FLAGS=$2; NAME=$(dec "$SSID")
+  ID=$(known_id "$SSID"); OLDIP=$(ip_now)
+  if [ -n "$ID" ]; then                                   # saved network: just switch
+    prefer "$ID"; $W select_network "$ID" >/dev/null
+    notify-send -i network-wireless "Wi-Fi" "Connecting to $NAME…"
+    if wait_connected "$SSID"; then save; done_msg "$NAME" "$OLDIP"
+    else $W enable_network all >/dev/null; notify-send -i network-wireless-offline "Wi-Fi" "Couldn't connect to $NAME"; fi
+    return
+  fi
+  ID=$($W add_network | tail -1)
+  $W set_network "$ID" ssid "$(dec "$SSID" | od -An -tx1 | tr -d ' \n')" >/dev/null   # hex: any characters
+  case "$FLAGS" in
+    *PSK*|*SAE*)
+      PASS=$(printf '' | menu "Password for $NAME" 1 --password -D hide_search=false) || { $W remove_network "$ID" >/dev/null; return; }
+      if printf '%s' "$FLAGS" | grep -q PSK; then
+        # store the derived key (64 hex), not the password itself
+        PSK=$(wpa_passphrase "$NAME" "$PASS" 2>/dev/null | sed -n 's/^[[:space:]]*psk=\([0-9a-f]\{64\}\)$/\1/p')
+        [ -n "$PSK" ] || { $W remove_network "$ID" >/dev/null; notify-send "Wi-Fi" "Password must be 8–63 characters"; return; }
+        $W set_network "$ID" psk "$PSK" >/dev/null
+      else                                                # WPA3-only network
+        $W set_network "$ID" key_mgmt SAE >/dev/null; $W set_network "$ID" ieee80211w 2 >/dev/null
+        $W set_network "$ID" sae_password "\"$PASS\"" >/dev/null
+      fi
+      unset PASS ;;
+    *WEP*|*EAP*)
+      $W remove_network "$ID" >/dev/null
+      notify-send "Wi-Fi" "$NAME uses WEP or enterprise login — not supported by this menu"; return ;;
+    *) $W set_network "$ID" key_mgmt NONE >/dev/null ;;
+  esac
+  prefer "$ID"
+  $W select_network "$ID" >/dev/null
+  notify-send -i network-wireless "Wi-Fi" "Connecting to $NAME…"
+  if wait_connected "$SSID"; then
+    save; done_msg "$NAME (saved)" "$OLDIP"
+  else
+    $W remove_network "$ID" >/dev/null; $W enable_network all >/dev/null; $W reassociate >/dev/null
+    notify-send -i network-wireless-offline "Wi-Fi" "Couldn't connect to $NAME — wrong password?"
+  fi
+}
+
+forget() {
+  CUR=$(cur_ssid)
+  FM=$($W list_networks | awk -F'\t' 'NR > 1 && $2 != "" {print $2}' | while IFS= read -r n; do
+        printf '󰆴  %s\t%s\n' "$(dec "$n")" "$n"; done)
+  L=$(printf '%s\n' "$FM" | cut -f1 | menu "Forget network" 8 -D hide_search=true) || return
+  S=$(printf '%s\n' "$FM" | awk -F'\t' -v l="$L" '$1 == l {print $2; exit}'); ID=$(known_id "$S"); [ -n "$ID" ] || return
+  $W remove_network "$ID" >/dev/null; $W save_config >/dev/null 2>&1
+  [ "$S" = "$CUR" ] && $W reassociate >/dev/null
+  notify-send "Wi-Fi" "Forgot $(dec "$S")"
+}
+
+pkill -x wofi && exit 0                                   # second click closes the menu
+$W scan >/dev/null 2>&1; sleep 2.5
+CUR=$(cur_ssid)
+# strongest entry per SSID (skip hidden ones): "dBm<TAB>flags<TAB>ssid", best first
+NETS=$($W scan_results | awk -F'\t' 'NR > 1 && $5 != "" { if (!($5 in best) || $3 > best[$5]) { best[$5] = $3; fl[$5] = $4 } }
+  END { for (s in best) print best[s] "\t" fl[s] "\t" s }' | sort -t"$(printf '\t')" -k1,1nr)
+TAB=$(printf '\t')
+# "displayed line<TAB>ssid" pairs, so the choice maps back to the exact network name
+MAP=$(printf '%s\n' "$NETS" | while IFS="$TAB" read -r sig fl ssid; do
+  [ -n "$ssid" ] || continue
+  case "$fl" in (*PSK*|*SAE*|*WEP*|*EAP*) lock="  󰌾" ;; (*) lock="" ;; esac
+  [ "$ssid" = "$CUR" ] && mark="●" || mark=" "
+  saved=""; [ "$ssid" != "$CUR" ] && [ -n "$(known_id "$ssid")" ] && saved="   · saved"
+  printf '%s  %s %3s%%  %s%s%s\t%s\n' "$mark" "$(bars "$sig")" "$(pct "$sig")" "$(dec "$ssid")" "$lock" "$saved" "$ssid"
+done | awk -F'\t' -v c="$CUR" '$2 == c {print; next} {r[++n] = $0} END {for (i = 1; i <= n; i++) print r[i]}')   # current first
+RESCAN="󰑐  Rescan"; FORGET="󰆴  Forget a saved network…"
+N=$(printf '%s\n' "$MAP" | grep -c .); [ $N -gt 12 ] && N=12
+SEL=$( { printf '%s\n' "$MAP" | cut -f1; echo "$RESCAN"; echo "$FORGET"; } | grep . |
+  menu "Wi-Fi ($IF)" $((N + 2)) -D hide_search=true) || exit 0
+case "$SEL" in
+  "$RESCAN") exec "$0" ;;
+  "$FORGET") forget; exit 0 ;;
+esac
+SSID=$(printf '%s\n' "$MAP" | awk -F'\t' -v l="$SEL" '$1 == l {print $2; exit}')
+[ -n "$SSID" ] || exit 0
+[ "$SSID" = "$CUR" ] && { notify-send "Wi-Fi" "Already connected to $(dec "$SSID")"; exit 0; }
+connect "$SSID" "$(printf '%s\n' "$NETS" | awk -F'\t' -v s="$SSID" '$3 == s {print $2; exit}')"

@@ -1,0 +1,11 @@
+hyprland seatd hyprpaper hyprlock hypridle hyprpolkitagent xdg-desktop-portal-hyprland
+waybar wofi swaync wlogout ly rsync
+foot zsh zsh-autosuggestions zsh-syntax-highlighting starship zoxide fzf eza bat ripgrep fd-find
+yazi chafa ffmpegthumbnailer poppler-utils 7-zip neovim lazygit git
+btop fastfetch cava cmus newsboat calcurse tealdeer glow ncpamixer pamixer playerctl
+duf dust procs gping tty-clock cbonsai cmatrix mpv imv zathura w3m
+grim slurp swappy wl-clipboard cliphist libnotify jq curl ImageMagick7 pulseaudio
+nerd-fonts-jetbrainsmono orbitron font-awesome papirus-icon-theme bibata-cursor-theme
+drm-612-kmod xwayland firefox
+# GPU firmware: install only what your card needs (see README), e.g. gpu-firmware-amd-kmod-gc-12-0-1
+python3 py312-pygobject

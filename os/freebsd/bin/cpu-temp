@@ -1,0 +1,3 @@
+#!/bin/sh
+# CPU temperature in whole °C (needs amdtemp or coretemp loaded). Prints nothing if unknown.
+sysctl -n dev.cpu.0.temperature 2>/dev/null | tr -d 'C' | cut -d. -f1

@@ -1,0 +1,25 @@
+#!/bin/sh
+# Default-route interface, one value per line: IF, RX bytes, TX bytes, IPv4, Wi-Fi SSID
+IF=$(route -n get default 2>/dev/null | awk '/interface:/{print $2}'); ROUTED=$IF
+# No default route yet (e.g. just joined a network, DHCP still running): report an associated
+# Wi-Fi interface anyway — net.sh shows "connecting…" when it has no IP / route
+[ -n "$IF" ] || for i in $(ifconfig -l); do
+  case $i in wlan*) ifconfig "$i" | grep -q 'status: associated' && { IF=$i; break; } ;; esac
+done
+[ -n "$IF" ] || exit 1
+echo "$IF"
+netstat -ibn -I "$IF" | awk 'NR==2{print $8; print $11}'
+# IPv4 only once there's a default route (empty = still connecting)
+IP=""; [ -n "$ROUTED" ] && IP=$(ifconfig "$IF" 2>/dev/null | awk '/inet /{print $2; exit}')
+echo "$IP"
+# ifconfig quotes names with spaces ("My Phone") and shows non-ASCII ones as 0x<hex>
+S=$(ifconfig "$IF" 2>/dev/null | sed -n 's/^[[:space:]]*ssid \(.*\) channel .*/\1/p' | head -1)
+case "$S" in
+  \"*\") S=${S#\"}; S=${S%\"} ;;
+  0x*) S=$(printf '%s' "${S#0x}" | sed 's/../\\0&/g' | awk '{ out = ""
+         for (i = 1; i <= length($0); i += 4) { h = tolower(substr($0, i + 2, 2)); n = 0
+           for (j = 1; j <= 2; j++) n = n * 16 + index("0123456789abcdef", substr(h, j, 1)) - 1
+           out = out sprintf("\\%03o", n) }
+         print out }'); S=$(printf "$S") ;;
+esac
+echo "$S"
