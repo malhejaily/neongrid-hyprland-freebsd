@@ -14,6 +14,11 @@ archived); the entries below list only what applies to FreeBSD.
 
 ---
 
+## [2.5.0] — 2026-12-11
+### Changed
+- Nothing changes on FreeBSD in this release; the version number is kept in step with
+  the Arch Linux edition.
+
 ## [2.4.0] — 2026-12-11
 ### Changed
 - **The bar clock now shows the date next to the time** (e.g. `Fri 11 Dec  23:07`). Clicking it
