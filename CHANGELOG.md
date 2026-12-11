@@ -14,6 +14,10 @@ archived); the entries below list only what applies to FreeBSD.
 
 ---
 
+## [2.5.1] — 2026-12-11
+### Changed
+- Changelog tidied; no functional changes.
+
 ## [2.5.0] — 2026-12-11
 ### Changed
 - Nothing changes on FreeBSD in this release; the version number is kept in step with
